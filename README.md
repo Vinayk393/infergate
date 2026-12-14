@@ -2,15 +2,11 @@
   <img src="docs/assets/hero-banner.png" alt="InferGate — C++20 Inference Gateway & Async Job Platform" width="100%" />
 </p>
 
-<p align="center">
-  <img src="https://img.shields.io/badge/C%2B%2B-20-00599C?style=flat-square&logo=cplusplus" alt="C++20" />
-  <img src="https://img.shields.io/badge/Python-3.12-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.12" />
-  <img src="https://img.shields.io/badge/CI-ASan%20%7C%20TSan%20%7C%20pytest%20%7C%20k6-2ea44f?style=flat-square" alt="CI" />
-  <img src="https://img.shields.io/badge/Observability-OTel%20%7C%20Prometheus%20%7C%20Grafana-E6522C?style=flat-square" alt="Observability" />
-  <img src="https://img.shields.io/badge/Deploy-Helm%20%7C%20Terraform-7B42BC?style=flat-square" alt="Deploy" />
-</p>
+**InferGate is a C++20 inference gateway and async SQS/PostgreSQL job platform with end-to-end OpenTelemetry tracing, Prometheus metrics, and reproducible `k6` load benchmarks.**
 
-**InferGate is a production-style C++20 inference gateway and async SQS/PostgreSQL job platform with end-to-end OpenTelemetry tracing, Prometheus metrics, and reproducible `k6` load benchmarks.**
+- **Bounded Backpressure:** Sustains `8,191.6 RPS` (`346.91 ms` p99, `0` timeouts) at 500 VUs under `429` shedding vs. `6,209.3 RPS` (`2,715.24 ms` p99, `1,314` timeouts) on FastAPI.
+- **Idempotent Async Jobs:** `POST /v1/jobs` with `409` conflict detection, exponential backoff + full jitter, DLQ `replay-dlq`, and `0.075 ms` / `0.104 ms` 50k-row Postgres lookups.
+- **Verified Resilience:** `7/7` C++20 unit tests (Release, ASan/UBSan, TSan), `3/3` Postgres/LocalStack integration tests, and 3 local failure drills.
 
 ---
 
@@ -61,6 +57,9 @@ Measured locally via [`benchmarks/run_comparison.sh`](benchmarks/run_comparison.
 
 > **Saturated / Load-Shedding Regime Note:** At **200** and **500 VUs**, both gateways exceed their `16` worker + `64` queue slots (`80` total capacity), so total RPS reflects fast `HTTP 429` admission-control shedding rather than unqualified `200 OK` model throughput. Under 500 VUs, `gateway-cpp` sustained **8,191.6 RPS** (`346.91 ms` p99, `40.1 MB` peak RSS, **0 timeouts/errors**), whereas `baseline-py` degraded to **2,715.24 ms** p99 with **1,314 `k6` timeouts/errors (`0.69%`)** and `60.1 MB` peak RSS.
 
+<details>
+<summary>Raw k6 &amp; container stats table (50 / 200 / 500 VUs)</summary>
+
 | Service | VUs | RPS | p50 (ms) | p95 (ms) | p99 (ms) | 429 Rate (%) | Timeouts/Err | Avg CPU (%) | Peak RSS (MB) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | `gateway-cpp` | 50 | 267.7 | 180.26 | 220.58 | 241.82 | 0 | 0 | 12.5 | 25.8 |
@@ -69,6 +68,8 @@ Measured locally via [`benchmarks/run_comparison.sh`](benchmarks/run_comparison.
 | `baseline-py` | 200 | 6548.5 | 15.56 | 30.67 | 72.05 | 99.36 | 0 | 96.9 | 52.9 |
 | `gateway-cpp` | 500 | 8191.6 | 42.07 | 97.35 | 346.91 | 96.88 | 0 | 103.8 | 40.1 |
 | `baseline-py` | 500 | 6209.3 | 26.86 | 55.81 | 2715.24 | 98.91 | 1,314 (0.69%) | 102.0 | 60.1 |
+
+</details>
 
 ---
 
