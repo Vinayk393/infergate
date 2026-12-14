@@ -1,0 +1,6 @@
+apiVersion: v2
+name: infergate
+description: InferGate C++20 inference gateway, async SQS worker, and local kind dependencies
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

@@ -1,0 +1,55 @@
+apiKey: "infergate-dev-key"
+
+gateway:
+  image: infergate-gateway-cpp:latest
+  imagePullPolicy: IfNotPresent
+  replicas: 2
+  port: 8080
+  workerThreads: "16"
+  maxQueueDepth: "64"
+  resources:
+    requests:
+      cpu: 100m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  hpa:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 70
+
+worker:
+  image: infergate-worker-py:latest
+  imagePullPolicy: IfNotPresent
+  replicas: 1
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+
+upstreamMock:
+  image: infergate-upstream-mock:latest
+  imagePullPolicy: IfNotPresent
+  replicas: 1
+  latencyMs: "15"
+  resources:
+    requests:
+      cpu: 50m
+      memory: 64Mi
+    limits:
+      cpu: 250m
+      memory: 256Mi
+
+postgres:
+  image: postgres:16-alpine
+  user: infergate
+  password: infergate-local-pw
+  db: infergate
+
+localstack:
+  image: localstack/localstack:3.8

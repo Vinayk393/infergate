@@ -1,0 +1,213 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-upstream
+spec:
+  replicas: {{ .Values.upstreamMock.replicas }}
+  selector:
+    matchLabels:
+      app: infergate-upstream
+  template:
+    metadata:
+      labels:
+        app: infergate-upstream
+    spec:
+      containers:
+        - name: upstream-mock
+          image: {{ .Values.upstreamMock.image }}
+          imagePullPolicy: {{ .Values.upstreamMock.imagePullPolicy }}
+          ports:
+            - containerPort: 8001
+          env:
+            - name: UPSTREAM_LATENCY_MS
+              value: {{ .Values.upstreamMock.latencyMs | quote }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8001
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8001
+          resources:
+            {{- toYaml .Values.upstreamMock.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-upstream
+spec:
+  selector:
+    app: infergate-upstream
+  ports:
+    - port: 8001
+      targetPort: 8001
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-postgres
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: infergate-postgres
+  template:
+    metadata:
+      labels:
+        app: infergate-postgres
+    spec:
+      containers:
+        - name: postgres
+          image: {{ .Values.postgres.image }}
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_USER
+              value: {{ .Values.postgres.user | quote }}
+            - name: POSTGRES_PASSWORD
+              value: {{ .Values.postgres.password | quote }}
+            - name: POSTGRES_DB
+              value: {{ .Values.postgres.db | quote }}
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-postgres
+spec:
+  selector:
+    app: infergate-postgres
+  ports:
+    - port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-localstack
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: infergate-localstack
+  template:
+    metadata:
+      labels:
+        app: infergate-localstack
+    spec:
+      containers:
+        - name: localstack
+          image: {{ .Values.localstack.image }}
+          ports:
+            - containerPort: 4566
+          env:
+            - name: SERVICES
+              value: "sqs"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-localstack
+spec:
+  selector:
+    app: infergate-localstack
+  ports:
+    - port: 4566
+      targetPort: 4566
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-jobs-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: infergate-jobs-api
+  template:
+    metadata:
+      labels:
+        app: infergate-jobs-api
+    spec:
+      containers:
+        - name: jobs-api
+          image: {{ .Values.worker.image }}
+          imagePullPolicy: {{ .Values.worker.imagePullPolicy }}
+          command: ["python3", "-m", "infergate_worker.cli", "run-api", "--host", "0.0.0.0", "--port", "8082"]
+          ports:
+            - containerPort: 8082
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secrets
+                  key: DATABASE_URL
+            - name: SQS_ENDPOINT_URL
+              value: {{ printf "http://%s-localstack:4566" .Release.Name | quote }}
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8082
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8082
+          resources:
+            {{- toYaml .Values.worker.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ .Release.Name }}-jobs-api
+spec:
+  selector:
+    app: infergate-jobs-api
+  ports:
+    - port: 8082
+      targetPort: 8082
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ .Release.Name }}-worker
+spec:
+  replicas: {{ .Values.worker.replicas }}
+  selector:
+    matchLabels:
+      app: infergate-worker
+  template:
+    metadata:
+      labels:
+        app: infergate-worker
+    spec:
+      containers:
+        - name: worker-py
+          image: {{ .Values.worker.image }}
+          imagePullPolicy: {{ .Values.worker.imagePullPolicy }}
+          command: ["python3", "-m", "infergate_worker.cli", "run-worker"]
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Release.Name }}-secrets
+                  key: DATABASE_URL
+            - name: SQS_ENDPOINT_URL
+              value: {{ printf "http://%s-localstack:4566" .Release.Name | quote }}
+            - name: UPSTREAM_URL
+              value: {{ printf "http://%s-upstream:8001" .Release.Name | quote }}
+          resources:
+            {{- toYaml .Values.worker.resources | nindent 12 }}

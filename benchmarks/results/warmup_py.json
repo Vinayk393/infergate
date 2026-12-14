@@ -1,0 +1,15 @@
+{
+  "target": "http://baseline-py:8081/v1/infer",
+  "vus": 20,
+  "duration": "5s",
+  "total_requests": 3702,
+  "rps": 736.5350076524604,
+  "status_200": 3702,
+  "status_429": 0,
+  "status_other": 0,
+  "rate_429_pct": 0,
+  "p50_ms": 23.895666499999997,
+  "p95_ms": 41.30920414999999,
+  "p99_ms": 70.98583825,
+  "avg_ms": 26.999189938411682
+}

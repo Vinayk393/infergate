@@ -1,0 +1,15 @@
+{
+  "target": "http://gateway-cpp:8080/v1/infer",
+  "vus": 20,
+  "duration": "5s",
+  "total_requests": 969,
+  "rps": 190.94919993633104,
+  "status_200": 969,
+  "status_429": 0,
+  "status_other": 0,
+  "rate_429_pct": 0,
+  "p50_ms": 99.66575,
+  "p95_ms": 103.8410168,
+  "p99_ms": 106.62797012,
+  "avg_ms": 99.38212177605779
+}

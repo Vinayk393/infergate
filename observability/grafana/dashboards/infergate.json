@@ -1,0 +1,55 @@
+{
+  "title": "InferGate Overview",
+  "uid": "infergate-overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "5s",
+  "panels": [
+    {
+      "id": 1,
+      "title": "Request Rate (RPS)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 0 },
+      "targets": [
+        { "expr": "rate(infergate_requests_total[1m])", "legendFormat": "{{job}} RPS" }
+      ]
+    },
+    {
+      "id": 2,
+      "title": "Latency p50 / p95 (ms)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 0 },
+      "targets": [
+        { "expr": "histogram_quantile(0.50, sum(rate(infergate_request_duration_ms_bucket[1m])) by (le, job))", "legendFormat": "{{job}} p50" },
+        { "expr": "histogram_quantile(0.95, sum(rate(infergate_request_duration_ms_bucket[1m])) by (le, job))", "legendFormat": "{{job}} p95" }
+      ]
+    },
+    {
+      "id": 3,
+      "title": "429 Shed Rate (req/s)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 0 },
+      "targets": [
+        { "expr": "rate(infergate_rejected_429_total[1m])", "legendFormat": "{{job}} 429/s" }
+      ]
+    },
+    {
+      "id": 4,
+      "title": "Worker Queue Depth",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "targets": [
+        { "expr": "infergate_queue_depth", "legendFormat": "{{job}} queue_depth" }
+      ]
+    },
+    {
+      "id": 5,
+      "title": "Cache Hit Rate (%)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "targets": [
+        { "expr": "100 * rate(infergate_cache_hits_total[1m]) / clamp_min(rate(infergate_requests_total[1m]), 0.001)", "legendFormat": "{{job}} cache hit %" }
+      ]
+    }
+  ]
+}

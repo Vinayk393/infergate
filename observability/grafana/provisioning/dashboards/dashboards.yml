@@ -1,0 +1,10 @@
+apiVersion: 1
+providers:
+  - name: InferGate
+    orgId: 1
+    folder: InferGate
+    type: file
+    disableDeletion: false
+    editable: true
+    options:
+      path: /var/lib/grafana/dashboards

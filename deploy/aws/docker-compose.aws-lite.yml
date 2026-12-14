@@ -1,0 +1,39 @@
+# Stripped-down AWS Compose profile for t3.micro (NO Prometheus, NO Grafana, NO local DB)
+services:
+  upstream-mock:
+    build:
+      context: ../../upstream-mock
+    environment:
+      UPSTREAM_LATENCY_MS: "15"
+    ports:
+      - "127.0.0.1:8001:8001"
+    restart: unless-stopped
+
+  gateway-cpp:
+    build:
+      context: ../../gateway-cpp
+    environment:
+      GATEWAY_HOST: "0.0.0.0"
+      GATEWAY_PORT: "8080"
+      UPSTREAM_URL: "http://upstream-mock:8001"
+      INFERGATE_API_KEY: "${INFERGATE_API_KEY:?INFERGATE_API_KEY must be set}"
+      WORKER_THREADS: "8"
+      MAX_QUEUE_DEPTH: "32"
+    ports:
+      - "8080:8080"
+    depends_on:
+      - upstream-mock
+    restart: unless-stopped
+
+  worker-py:
+    build:
+      context: ../../worker-py
+    command: ["python3", "-m", "infergate_worker.cli", "run-worker"]
+    environment:
+      AWS_REGION: "${AWS_REGION:-us-east-1}"
+      SQS_QUEUE_NAME: "${SQS_QUEUE_NAME:-infergate-jobs}"
+      SQS_DLQ_NAME: "${SQS_DLQ_NAME:-infergate-jobs-dlq}"
+      UPSTREAM_URL: "http://upstream-mock:8001"
+    depends_on:
+      - upstream-mock
+    restart: unless-stopped

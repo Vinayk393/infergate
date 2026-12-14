@@ -1,0 +1,65 @@
+name: InferGate CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  cpp-sanitizers:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install CMake & build tools
+        run: sudo apt-get update && sudo apt-get install -y cmake build-essential
+      - name: Build & Test ASan + UBSan
+        working-directory: gateway-cpp
+        run: |
+          cmake --preset asan
+          cmake --build --preset asan -j"$(nproc)"
+          ctest --preset asan
+      - name: Build & Test TSan
+        working-directory: gateway-cpp
+        run: |
+          cmake --preset tsan
+          cmake --build --preset tsan -j"$(nproc)"
+          ctest --preset tsan
+
+  python-integration:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Lint Python
+        run: |
+          pip install ruff==0.8.4
+          ruff check worker-py baseline-py upstream-mock
+      - name: Run integration tests against Postgres + LocalStack
+        run: |
+          docker compose up -d --build upstream-mock postgres localstack jobs-migrate jobs-api
+          docker compose run --rm -v "$PWD/worker-py/tests:/app/tests:ro" -e BASE_BACKOFF_SEC=0.05 jobs-api pytest -v /app/tests/test_integration.py
+          docker compose down -v
+
+  k6-smoke:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Start stack and run k6 smoke test
+        run: |
+          docker compose up -d --build upstream-mock gateway-cpp
+          for i in $(seq 1 30); do curl -fsS http://localhost:8080/readyz && break; sleep 1; done
+          NET=$(docker inspect -f '{{range $k,$v := .NetworkSettings.Networks}}{{$k}}{{end}}' "$(docker compose ps -q gateway-cpp)")
+          docker run --rm --network "$NET" -v "$PWD/benchmarks:/scripts:ro" -v "$PWD/benchmarks/results:/results" \
+            -e TARGET_URL=http://gateway-cpp:8080/v1/infer -e VUS=20 -e DURATION=10s -e SUMMARY_PATH=/results/ci_smoke.json \
+            grafana/k6:latest run --quiet /scripts/load_compare.js
+          docker compose down -v
+
+  helm-lint:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - name: Lint Helm chart
+        run: helm lint deploy/helm/infergate

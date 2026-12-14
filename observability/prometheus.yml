@@ -1,0 +1,20 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+
+scrape_configs:
+  - job_name: "gateway-cpp"
+    metrics_path: "/metrics"
+    authorization:
+      type: Bearer
+      credentials: infergate-dev-key
+    static_configs:
+      - targets: ["gateway-cpp:8080"]
+
+  - job_name: "baseline-py"
+    metrics_path: "/metrics"
+    authorization:
+      type: Bearer
+      credentials: infergate-dev-key
+    static_configs:
+      - targets: ["baseline-py:8081"]

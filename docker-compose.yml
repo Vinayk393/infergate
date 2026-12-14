@@ -1,0 +1,215 @@
+services:
+  upstream-mock:
+    build:
+      context: ./upstream-mock
+    environment:
+      UPSTREAM_LATENCY_MS: "${UPSTREAM_LATENCY_MS:-15}"
+      UPSTREAM_ERROR_RATE: "${UPSTREAM_ERROR_RATE:-0.0}"
+      UPSTREAM_TIMEOUT_RATE: "${UPSTREAM_TIMEOUT_RATE:-0.0}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318}"
+    ports:
+      - "8001:8001"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8001/healthz')"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: "${POSTGRES_USER:-infergate}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:-infergate}"
+      POSTGRES_DB: "${POSTGRES_DB:-infergate}"
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U infergate -d infergate"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  localstack:
+    image: localstack/localstack:3.8
+    environment:
+      SERVICES: "sqs"
+      AWS_DEFAULT_REGION: "us-east-1"
+    ports:
+      - "4566:4566"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:4566/_localstack/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+
+  jobs-migrate:
+    build:
+      context: ./worker-py
+    command: ["python3", "-m", "infergate_worker.cli", "migrate"]
+    environment:
+      DATABASE_URL: "postgresql://infergate:infergate@postgres:5432/infergate"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  jobs-api:
+    build:
+      context: ./worker-py
+    command: ["python3", "-m", "infergate_worker.cli", "run-api", "--host", "0.0.0.0", "--port", "8082"]
+    environment:
+      DATABASE_URL: "postgresql://infergate:infergate@postgres:5432/infergate"
+      SQS_ENDPOINT_URL: "http://localstack:4566"
+      SQS_QUEUE_NAME: "infergate-jobs"
+      SQS_DLQ_NAME: "infergate-jobs-dlq"
+      AWS_REGION: "us-east-1"
+      AWS_ACCESS_KEY_ID: "test"
+      AWS_SECRET_ACCESS_KEY: "test"
+      UPSTREAM_URL: "http://upstream-mock:8001"
+    ports:
+      - "8082:8082"
+    depends_on:
+      jobs-migrate:
+        condition: service_completed_successfully
+      localstack:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8082/readyz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  worker-py:
+    build:
+      context: ./worker-py
+    command: ["python3", "-m", "infergate_worker.cli", "run-worker"]
+    environment:
+      DATABASE_URL: "postgresql://infergate:infergate@postgres:5432/infergate"
+      SQS_ENDPOINT_URL: "http://localstack:4566"
+      SQS_QUEUE_NAME: "infergate-jobs"
+      SQS_DLQ_NAME: "infergate-jobs-dlq"
+      AWS_REGION: "us-east-1"
+      AWS_ACCESS_KEY_ID: "test"
+      AWS_SECRET_ACCESS_KEY: "test"
+      UPSTREAM_URL: "http://upstream-mock:8001"
+      BASE_BACKOFF_SEC: "0.1"
+      MAX_ATTEMPTS: "3"
+      VISIBILITY_TIMEOUT_SEC: "5"
+      STALE_RUNNING_SEC: "4"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318}"
+    depends_on:
+      jobs-migrate:
+        condition: service_completed_successfully
+      localstack:
+        condition: service_healthy
+      upstream-mock:
+        condition: service_healthy
+
+  gateway-cpp:
+    build:
+      context: ./gateway-cpp
+    environment:
+      GATEWAY_HOST: "0.0.0.0"
+      GATEWAY_PORT: "8080"
+      UPSTREAM_URL: "http://upstream-mock:8001"
+      JOBS_API_URL: "http://jobs-api:8082"
+      INFERGATE_API_KEY: "${INFERGATE_API_KEY:-infergate-dev-key}"
+      WORKER_THREADS: "${WORKER_THREADS:-16}"
+      MAX_QUEUE_DEPTH: "${MAX_QUEUE_DEPTH:-64}"
+      HTTP_SERVER_THREADS: "${HTTP_SERVER_THREADS:-512}"
+      RATE_LIMIT_RPS: "${RATE_LIMIT_RPS:-100000}"
+      RATE_LIMIT_BURST: "${RATE_LIMIT_BURST:-100000}"
+      CACHE_CAPACITY: "${CACHE_CAPACITY:-1024}"
+      CACHE_TTL_MS: "${CACHE_TTL_MS:-60000}"
+      UPSTREAM_TIMEOUT_MS: "${UPSTREAM_TIMEOUT_MS:-2000}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318}"
+    ports:
+      - "8080:8080"
+    depends_on:
+      upstream-mock:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  baseline-py:
+    build:
+      context: ./baseline-py
+    environment:
+      UPSTREAM_URL: "http://upstream-mock:8001"
+      INFERGATE_API_KEY: "${INFERGATE_API_KEY:-infergate-dev-key}"
+      WORKER_THREADS: "${WORKER_THREADS:-16}"
+      MAX_QUEUE_DEPTH: "${MAX_QUEUE_DEPTH:-64}"
+      RATE_LIMIT_RPS: "${RATE_LIMIT_RPS:-100000}"
+      RATE_LIMIT_BURST: "${RATE_LIMIT_BURST:-100000}"
+      CACHE_CAPACITY: "${CACHE_CAPACITY:-1024}"
+      CACHE_TTL_MS: "${CACHE_TTL_MS:-60000}"
+      UPSTREAM_TIMEOUT_MS: "${UPSTREAM_TIMEOUT_MS:-2000}"
+      OTEL_EXPORTER_OTLP_ENDPOINT: "${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318}"
+    ports:
+      - "8081:8081"
+    depends_on:
+      upstream-mock:
+        condition: service_healthy
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8081/healthz"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  jaeger:
+    image: jaegertracing/all-in-one:1.62.0
+    environment:
+      COLLECTOR_OTLP_ENABLED: "true"
+    ports:
+      - "16686:16686"
+    profiles: ["observability", "full"]
+
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:0.114.0
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    volumes:
+      - ./observability/otel-collector-config.yaml:/etc/otelcol-contrib/config.yaml:ro
+    ports:
+      - "4317:4317"
+      - "4318:4318"
+    depends_on:
+      - jaeger
+    profiles: ["observability", "full"]
+
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    depends_on:
+      - gateway-cpp
+    profiles: ["observability", "full"]
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    environment:
+      GF_SECURITY_ADMIN_USER: "${GRAFANA_ADMIN_USER:-admin}"
+      GF_SECURITY_ADMIN_PASSWORD: "${GRAFANA_ADMIN_PASSWORD:-infergate-local}"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    depends_on:
+      - prometheus
+    profiles: ["observability", "full"]
